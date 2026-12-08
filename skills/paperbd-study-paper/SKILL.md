@@ -46,7 +46,10 @@ First, find the paper's arXiv ID.
 - Even if remaining paper analysis is `0`, still try `paperbd ask`.
 - If you want to verify whether the user already has access to a paper, check `paperbd papers | grep <arxiv_id>`.
 - If `paperbd ask` succeeds, continue with the answer.
-- If `paperbd ask` fails because the paper is not accessible, explain the error and next action.
+- If `paperbd ask` fails because the paper is not available in PaperBD yet, run `paperbd analyze --arxiv <arxiv_id>`.
+  - It adds the paper to PaperBD if needed, starts the analysis, and waits until it is ready (usually a few minutes). It uses one paper analysis from the user's quota.
+  - Use `--no-wait` to start it and return immediately; running `paperbd analyze --arxiv <arxiv_id>` again shows progress.
+  - When it reports the paper is ready, retry `paperbd ask`.
 
 ## 5. Tell the user how to ask questions
 
@@ -86,8 +89,8 @@ After the paper is identified and access is confirmed, answer the user's actual 
   - `FREE` tier cannot use CLI retrieval
   - Or monthly CLI quota was exceeded: `STUDENT` = 100, `RESEARCHER` = 200
 - `404 Not Found`
-  - The paper is not accessible to that user
-  - Tell the user to start the paper analysis from `https://paperbreakdown.com/search?query=<arxiv_id>`
+  - The paper has not been analyzed yet
+  - Run `paperbd analyze --arxiv <arxiv_id>`, then retry `paperbd ask`
 - `500 Internal Server Error`
   - Unexpected server-side failure, such as retrieval pipeline or backend issues
 

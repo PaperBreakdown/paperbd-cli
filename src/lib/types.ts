@@ -46,3 +46,9 @@ export type AskOptions = {
   arxivId: string;
   query: string;
 };
+
+export type AnalyzeResponse = {
+  arxiv_id: string;
+  status: string;
+  title: string | null;
+};

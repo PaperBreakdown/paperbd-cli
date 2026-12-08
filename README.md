@@ -71,6 +71,15 @@ paperbd ask --arxiv 2401.1234 --query "What training setup did they use?"
 `paperbd ask` returns relevant PDF passages for the paper and query.
 It also automatically tries to add the paper to your accessible paper list.
 
+Analyze a paper PaperBD hasn't seen yet:
+
+```bash
+paperbd analyze --arxiv 2401.1234
+```
+
+This adds the paper to PaperBD, analyzes it, and waits until it's ready (usually a few minutes).
+Pass `--no-wait` to return right away; run the same command again to check progress.
+
 Log out:
 
 ```bash
@@ -83,4 +92,4 @@ paperbd logout
 - `paperbd usage` shows your remaining paper analyses, remaining CLI requests, and when the quota resets.
 - Paper analysis means accessing new papers you have never read with Paper Breakdown.
 - CLI requests means every successful CLI query reduces that count.
-- If a paper is not already available to your account, `paperbd ask` will try to add it automatically.
+- If a paper is not already available to your account, `paperbd ask` will try to add it automatically. If nobody has analyzed it yet, run `paperbd analyze` first.

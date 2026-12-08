@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { getBaseUrl } from './config.js';
 import { clearAuth, loadAuth, saveAuth } from './auth-store.js';
 import type {
+  AnalyzeResponse,
   AskOptions,
   LoginPollPendingResponse,
   LoginPollSuccessResponse,
@@ -59,6 +60,12 @@ const papersSchema = z.object({
       title: z.string(),
     })
   ),
+});
+
+const analyzeSchema = z.object({
+  arxiv_id: z.string(),
+  status: z.string(),
+  title: z.string().nullable(),
 });
 
 const usageSchema = z.object({
@@ -177,7 +184,7 @@ export async function askPaper(options: AskOptions): Promise<RetrievalTextsRespo
 
     if (response.status === 404) {
       throw new Error(
-        `Paper ${options.arxivId} is not available in PaperBD yet. Visit https://paperbreakdown.com/search?query=${encodeURIComponent(options.arxivId)} to submit it for analysis, then retry.`
+        `Paper ${options.arxivId} is not available in PaperBD yet. Run \`paperbd analyze --arxiv ${options.arxivId}\` to analyze it, then retry.`
       );
     }
 
@@ -251,4 +258,63 @@ export async function getUsage(): Promise<UsageResponse> {
   }
 
   return parseJson(response, usageSchema);
+}
+
+async function requireToken() {
+  const auth = await loadAuth();
+  if (!auth?.accessToken) {
+    throw new Error('Not logged in. Run `paperbd login` first.');
+  }
+  return auth.accessToken;
+}
+
+async function handleAnalyzeError(response: Response): Promise<never> {
+  if (response.status === 401) {
+    await clearAuth();
+    throw new Error('Stored session is no longer valid. Run `paperbd login` again.');
+  }
+
+  const apiError = await parseApiError(response);
+
+  if (response.status === 429) {
+    throw new Error('Too many CLI requests. Please wait a bit and try again.');
+  }
+
+  // 403 here is usually the paper analysis quota; surface the server's reason.
+  throw new CliApiError(apiError, response.status);
+}
+
+export async function startAnalysis(arxivId: string): Promise<AnalyzeResponse> {
+  const token = await requireToken();
+  const response = await fetch(`${getBaseUrl()}/api/cli/analyze`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ arxiv_id: arxivId }),
+  });
+
+  if (!response.ok) {
+    await handleAnalyzeError(response);
+  }
+
+  return parseJson(response, analyzeSchema);
+}
+
+export async function getAnalysisStatus(arxivId: string): Promise<AnalyzeResponse> {
+  const token = await requireToken();
+  const response = await fetch(
+    `${getBaseUrl()}/api/cli/analyze?arxiv_id=${encodeURIComponent(arxivId)}`,
+    {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+
+  if (!response.ok) {
+    await handleAnalyzeError(response);
+  }
+
+  return parseJson(response, analyzeSchema);
 }

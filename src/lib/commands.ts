@@ -1,6 +1,15 @@
 import { Command } from 'commander';
 import pc from 'picocolors';
-import { askPaper, getStoredSession, getUsage, listPapers, loginWithBrowser, logout } from './api.js';
+import {
+  askPaper,
+  getAnalysisStatus,
+  getStoredSession,
+  getUsage,
+  listPapers,
+  loginWithBrowser,
+  logout,
+  startAnalysis,
+} from './api.js';
 import { enforceSupportedCliVersion, getCurrentVersionSync } from './version-check.js';
 
 export type ParsedCliCommand =
@@ -10,7 +19,8 @@ export type ParsedCliCommand =
   | { kind: 'logout' }
   | { kind: 'usage' }
   | { kind: 'papers' }
-  | { kind: 'ask'; arxivId: string; query: string };
+  | { kind: 'ask'; arxivId: string; query: string }
+  | { kind: 'analyze'; arxivId: string };
 
 export async function parseAndRunCli(argv: string[]): Promise<ParsedCliCommand | null> {
   if (argv.includes('--version') || argv.includes('-V')) {
@@ -110,6 +120,16 @@ export async function parseAndRunCli(argv: string[]): Promise<ParsedCliCommand |
       };
     });
 
+  program
+    .command('analyze')
+    .description('Analyze a paper by arXiv ID so it can be used with `paperbd ask`')
+    .requiredOption('--arxiv <id>', 'The arXiv ID or arxiv.org URL')
+    .option('--no-wait', 'Start the analysis and return without waiting for it to finish')
+    .action(async (options) => {
+      await runAnalyze(options.arxiv, options.wait);
+      parsed = { kind: 'analyze', arxivId: options.arxiv };
+    });
+
   if (argv.length <= 2) {
     program.outputHelp();
     return { kind: 'help' };
@@ -134,4 +154,77 @@ function obfuscateEmail(email: string) {
   }
 
   return `${localPart[0]}${'*'.repeat(localPart.length - 2)}${localPart[localPart.length - 1]}@${domain}`;
+}
+
+const ANALYZE_POLL_INTERVAL_MS = 15_000;
+const ANALYZE_TIMEOUT_MS = 45 * 60 * 1000;
+
+const STATUS_LABELS: Record<string, string> = {
+  REQUESTED: 'Requested',
+  PENDING: 'Preparing',
+  STARTED: 'Started',
+  ENQUEUED: 'Queued',
+  PARSING: 'Parsing PDF',
+  EMBEDDING: 'Indexing',
+};
+
+async function runAnalyze(input: string, wait: boolean) {
+  const started = await startAnalysis(input);
+  const arxivId = started.arxiv_id;
+  const label = started.title ? `${arxivId} (${started.title})` : arxivId;
+
+  if (started.status === 'COMPLETED') {
+    console.log(pc.green(`${label} is ready.`));
+    printAskHint(arxivId);
+    return;
+  }
+
+  console.log(
+    started.status === 'STARTED'
+      ? `Analysis started for ${label}.`
+      : `Analysis already in progress for ${label}.`
+  );
+
+  if (!wait) {
+    console.log(`Check progress with: paperbd analyze --arxiv ${arxivId}`);
+    return;
+  }
+
+  console.log(pc.dim('This usually takes a few minutes. Press Ctrl+C to stop waiting; the analysis keeps running.'));
+
+  let lastStatus = started.status;
+  console.log(`Status: ${STATUS_LABELS[lastStatus] ?? lastStatus}`);
+
+  const deadline = Date.now() + ANALYZE_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, ANALYZE_POLL_INTERVAL_MS));
+    const { status } = await getAnalysisStatus(arxivId);
+
+    if (status === 'COMPLETED') {
+      console.log(pc.green(`${label} is ready.`));
+      printAskHint(arxivId);
+      return;
+    }
+
+    if (status === 'FAILED') {
+      throw new Error(
+        `Analysis of ${arxivId} failed. Run \`paperbd analyze --arxiv ${arxivId}\` to retry.`
+      );
+    }
+
+    if (status !== lastStatus) {
+      lastStatus = status;
+      console.log(`Status: ${STATUS_LABELS[status] ?? status}`);
+    }
+  }
+
+  console.log(
+    pc.yellow(
+      `Still running after ${ANALYZE_TIMEOUT_MS / 60000} minutes. Check again later with: paperbd analyze --arxiv ${arxivId}`
+    )
+  );
+}
+
+function printAskHint(arxivId: string) {
+  console.log(`Ask questions with: paperbd ask --arxiv ${arxivId} --query "<question>"`);
 }
